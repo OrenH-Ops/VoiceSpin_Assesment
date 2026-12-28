@@ -9,6 +9,8 @@ GitLab CI/CD.
 | `service/` | Go service, tests, Dockerfile |
 | `automation/` | `summary.py`, tests, sample file |
 | `deploy/` | OpenShift Deployment, Service, Route |
+| `deploy/setup/` | Pipeline account, applied once by an admin |
+| `deploy/test/` | Deployment test, run by `.github/workflows/deploy-test.yml` |
 | `.gitlab-ci.yml` | Test → Build → Deploy pipeline |
 
 ## Run and test locally
@@ -104,6 +106,15 @@ with `oc get pods` and `oc get events --sort-by=.lastTimestamp`, then:
 
 Roll back with `oc rollout undo deployment/call-events`.
 
+### Automated deployment test
+
+On every push to GitHub, a workflow builds the image and deploys it to a
+temporary [MicroShift](https://github.com/microshift-io/microshift) cluster, a
+small OpenShift, inside the runner. It checks the assigned SCC and user ID, the
+endpoints through the TLS Route, a rolling update under load, and a failed
+release followed by a rollback. It uses no secrets and touches no real
+environment.
+
 ## Known limitations
 
 - **Counters are per pod.** The task asks for in-memory counters and also for
@@ -125,12 +136,20 @@ and this document.
 - The compiled binary with `curl`, as a random non-root UID without
   capabilities, including a clean shutdown on `SIGTERM`.
 - The YAML files against the Kubernetes, OpenShift Route and GitLab CI schemas.
+- The image and manifests on a temporary MicroShift cluster, as described above.
 
-**Not checked:** the container image was not built, the pipeline was not run on
-GitLab, and nothing was deployed to a cluster.
+**Not checked:** the GitLab pipeline was not run, including the registry push,
+the pull secret and `oc login`. Nothing was deployed to a full OpenShift cluster.
 
 **Problems found in the AI output:**
 
+- The first version stored any number of event types of any length. About 1,500
+  requests pushed its memory over the pod limit. Both are now limited.
+- The service and the script disagreed on some invalid events, for example keys
+  in the wrong case. Both now apply the same strict rules.
+- The script printed event types unescaped, so an event could forge lines of the
+  report.
+- The setup gave the pipeline the broad `edit` role. It now has a minimal one.
 - The first draft pulled the `oc` image as `latest`, so a deploy could change
   without a commit. It is now pinned to a version.
 - The first shutdown code handled an error that `Shutdown` never returns. The
