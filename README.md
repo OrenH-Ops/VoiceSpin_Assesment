@@ -154,5 +154,5 @@ the pull secret and `oc login`. Nothing was deployed to a full OpenShift cluster
   without a commit. It is now pinned to a version.
 - The first shutdown code handled an error that `Shutdown` never returns. The
   dead check was removed.
-- Following the task literally gives per-pod counters, described above. Tests
+- Following the task literally gives per-pod counters, described above. Unit tests
   do not reveal this, because they run a single instance.
