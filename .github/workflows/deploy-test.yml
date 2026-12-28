@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
 
       - name: Build image
-        run: docker build -t "localhost/call-events:$GITHUB_SHA" service
+        run: docker build -t "localhost/call-events:$GITHUB_SHA" call-events/service
 
       - name: Start MicroShift
         run: |
@@ -34,4 +34,4 @@ jobs:
         run: docker save "localhost/call-events:$GITHUB_SHA" | sudo podman exec -i microshift-okd podman load
 
       - name: Deploy and test
-        run: deploy/test/deploy-test.sh "localhost/call-events:$GITHUB_SHA"
+        run: call-events/deploy/test/deploy-test.sh "localhost/call-events:$GITHUB_SHA"

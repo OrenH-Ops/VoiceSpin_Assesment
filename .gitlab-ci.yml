@@ -11,7 +11,7 @@ test:go:
   stage: test
   image: golang:1.27
   script:
-    - cd service
+    - cd call-events/service
     - test -z "$(gofmt -l .)"
     - go vet ./...
     - go test -race ./...
@@ -20,7 +20,7 @@ test:python:
   stage: test
   image: python:3.12-slim
   script:
-    - cd automation
+    - cd call-events/automation
     - python -m py_compile summary.py
     - python -m unittest -v
 
@@ -34,7 +34,7 @@ build:
   script:
     # CI_REGISTRY_* are predefined by GitLab for every job.
     - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
-    - docker build -t "$IMAGE" service
+    - docker build -t "$IMAGE" call-events/service
     - docker push "$IMAGE"
 
 deploy:production:
@@ -50,6 +50,6 @@ deploy:production:
     # OPENSHIFT_SERVER, OPENSHIFT_TOKEN and OPENSHIFT_NAMESPACE are CI/CD
     # variables; the token must be masked and protected.
     - oc login "$OPENSHIFT_SERVER" --token="$OPENSHIFT_TOKEN"
-    - sed -i "s|IMAGE_PLACEHOLDER|$IMAGE|" deploy/deployment.yaml
-    - oc apply -n "$OPENSHIFT_NAMESPACE" -f deploy/
+    - sed -i "s|IMAGE_PLACEHOLDER|$IMAGE|" call-events/deploy/deployment.yaml
+    - oc apply -n "$OPENSHIFT_NAMESPACE" -f call-events/deploy/
     - oc rollout status -n "$OPENSHIFT_NAMESPACE" deployment/call-events --timeout=180s
