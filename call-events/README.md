@@ -6,21 +6,21 @@ GitLab CI/CD.
 
 | Path | Content |
 |---|---|
-| `call-events/service/` | Go service, tests, Dockerfile |
-| `call-events/automation/` | `summary.py`, tests, sample file |
-| `call-events/deploy/` | OpenShift Deployment, Service, Route |
-| `call-events/deploy/setup/` | Pipeline account, applied once by an admin |
-| `call-events/deploy/test/` | Deployment test, run by `.github/workflows/deploy-test.yml` |
+| `service/` | Go service, tests, Dockerfile |
+| `automation/` | `summary.py`, tests, sample file |
+| `deploy/` | OpenShift Deployment, Service, Route |
+| `deploy/setup/` | Pipeline account, applied once by an admin |
+| `deploy/test/` | Deployment test, run by `../.github/workflows/deploy-test.yml` |
 | `.gitlab-ci.yml` | Test → Build → Deploy pipeline |
 
 ## Run and test locally
 
 Requires Go 1.27+ and Python 3.10+. No third-party packages.
-Run each block from the repository root.
+Run each block from this folder.
 
 ```bash
 # Service, on http://localhost:8080
-cd call-events/service
+cd service
 go test ./...          # add -race to detect unsafe concurrent access (needs gcc)
 go run .
 ```
@@ -34,14 +34,14 @@ curl localhost:8080/healthz                                                     
 
 ```bash
 # Script
-cd call-events/automation
+cd automation
 python3 -m unittest
 python3 summary.py sample.jsonl
 ```
 
 ```bash
 # Container, with restrictions similar to OpenShift's
-docker build -t call-events call-events/service
+docker build -t call-events service
 docker run --rm -p 8080:8080 --user 1000680000:0 --cap-drop ALL --read-only call-events
 ```
 
@@ -68,8 +68,8 @@ oc create secret docker-registry gitlab-registry \
   --docker-server=<registry> --docker-username=<user> --docker-password="$REGISTRY_TOKEN"
 unset REGISTRY_TOKEN
 
-# Account used by the pipeline, limited to the resources in call-events/deploy/
-oc apply -f call-events/deploy/setup/deployer.yaml
+# Account used by the pipeline, limited to the resources in deploy/
+oc apply -f deploy/setup/deployer.yaml
 oc create token gitlab-deployer --duration=720h
 ```
 
