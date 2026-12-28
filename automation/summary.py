@@ -3,27 +3,54 @@
 
 import argparse
 import json
+import os
 import sys
 from collections import Counter
+
+
+MAX_EVENT_TYPE_BYTES = 128
+
+
+def _object(pairs: list) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
+
+
+def _reject_constant(name: str):
+    raise ValueError(f"{name} is not valid JSON")
 
 
 def parse_event_type(line: bytes) -> str | None:
     """Return the event type, or None if the line is not a valid event.
 
-    The rules match the Go service: a JSON object whose session_id and
-    event_type are both non-empty strings.
+    The rules match decodeEvent in the Go service, so json.loads is made as
+    strict as Go's decoder.
     """
     try:
-        event = json.loads(line.decode("utf-8-sig"))
+        event = json.loads(
+            line.decode("utf-8-sig"),
+            object_pairs_hook=_object,
+            parse_constant=_reject_constant,  # NaN, Infinity
+            parse_int=float,  # int() refuses very long numbers
+        )
+        if not isinstance(event, dict):
+            return None
+        for field in ("session_id", "event_type"):
+            value = event.get(field)
+            if not isinstance(value, str) or not value.strip():
+                return None
+            value.encode()  # fails on half of a surrogate pair
     except (ValueError, RecursionError):  # bad UTF-8, bad JSON, absurd nesting
         return None
-    if not isinstance(event, dict):
-        return None
-    for field in ("session_id", "event_type"):
-        value = event.get(field)
-        if not isinstance(value, str) or not value.strip():
-            return None
-    return event["event_type"]
+    event_type = event["event_type"]
+    return event_type if len(event_type.encode()) <= MAX_EVENT_TYPE_BYTES else None
+
+
+def printable(text: str) -> str:
+    """Escape control characters, so that an event cannot forge output lines."""
+    return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
 
 
 def summarize(lines) -> tuple[Counter, int]:
@@ -59,9 +86,16 @@ def main() -> int:
     print(f"Invalid lines: {invalid}")
     print("Events by type:")
     for event_type, count in counts.most_common():
-        print(f"  {event_type}: {count}")
+        print(f"  {printable(event_type)}: {count}")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        exit_code = main()
+        sys.stdout.flush()
+    except BrokenPipeError:  # the reader stopped early, e.g. "| head"
+        # Python flushes stdout again at exit; give it somewhere to write.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        exit_code = 1
+    sys.exit(exit_code)

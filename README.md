@@ -43,23 +43,35 @@ docker run --rm -p 8080:8080 --user 1000680000:0 --cap-drop ALL --read-only call
 ```
 
 An event is valid when it is a JSON object whose `session_id` and `event_type`
-are non-empty strings. The script applies the same rules. It ignores blank
-lines, and exits with code 1 if the file cannot be read.
+are non-empty strings, with `event_type` up to 128 bytes. The service and the
+script apply the same rules. The script ignores blank lines, and exits with
+code 1 if the file cannot be read.
+
+| Endpoint | Response |
+|---|---|
+| `POST /events` | 202 accepted, 400 invalid event, 503 when a new type would exceed the limit of 1000 distinct types |
+| `GET /stats` | 200 with the number of events per type |
+| `GET /healthz` | 200 while the process is serving |
 
 ## Deployment
 
 One-time setup of the OpenShift project:
 
 ```bash
-# Lets the cluster pull from the GitLab registry (deploy token with read_registry)
+# Lets the cluster pull from the GitLab registry (deploy token with read_registry).
+# The token is read from a prompt, so it stays out of the shell history.
+read -rsp 'Registry token: ' REGISTRY_TOKEN
 oc create secret docker-registry gitlab-registry \
-  --docker-server=<registry> --docker-username=<user> --docker-password=<token>
+  --docker-server=<registry> --docker-username=<user> --docker-password="$REGISTRY_TOKEN"
+unset REGISTRY_TOKEN
 
-# Account used by the pipeline
-oc create serviceaccount gitlab-deployer
-oc policy add-role-to-user edit -z gitlab-deployer
+# Account used by the pipeline, limited to the resources in deploy/
+oc apply -f deploy/setup/deployer.yaml
 oc create token gitlab-deployer --duration=720h
 ```
+
+Use a separate OpenShift project for this app: an account that can create
+Deployments can run pods that use any Secret of the same project.
 
 CI/CD variables to define in GitLab: `OPENSHIFT_SERVER`, `OPENSHIFT_NAMESPACE`
 and `OPENSHIFT_TOKEN` (masked and protected). GitLab provides the registry
@@ -98,9 +110,8 @@ Roll back with `oc rollout undo deployment/call-events`.
   two replicas, so `/stats` returns only the counts of the pod that answered,
   and a restart or rollout resets them. Correct totals need shared storage
   (for example Redis `HINCRBY`) or Prometheus metrics summed across pods.
-- The number of distinct event types is not limited, so a misbehaving client
-  could grow memory. A list of allowed types would fix this.
-- The API has no authentication.
+- The API has no authentication or rate limit, so anyone who can reach the
+  Route can add events, or fill the 1000 event types and block new ones.
 
 ## Use of AI
 

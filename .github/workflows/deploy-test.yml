@@ -1,0 +1,37 @@
+# Deploys the service to a temporary MicroShift cluster (a small OpenShift)
+# inside the GitHub runner and tests it there. Production is deployed by
+# .gitlab-ci.yml; this workflow uses no secrets.
+name: Deploy test
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  microshift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MICROSHIFT_COMMIT: 4e54cc38f4221aaefcf959caa26f3ffa84d43732
+      MICROSHIFT_TAG: 5.0.0_202610291612.p0_g0f0de241c_5.0.0_okd_scos.7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build -t "localhost/call-events:$GITHUB_SHA" service
+
+      - name: Start MicroShift
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/microshift-io/microshift/$MICROSHIFT_COMMIT/src/quickstart.sh" -o "$RUNNER_TEMP/quickstart.sh"
+          sudo TAG="$MICROSHIFT_TAG" bash "$RUNNER_TEMP/quickstart.sh"
+
+      - name: Load image into the cluster
+        run: docker save "localhost/call-events:$GITHUB_SHA" | sudo podman exec -i microshift-okd podman load
+
+      - name: Deploy and test
+        run: deploy/test/deploy-test.sh "localhost/call-events:$GITHUB_SHA"

@@ -7,11 +7,12 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("summary.py")
 
 
-def run(*args):
+def run(*args, env=None):
     return subprocess.run(
         [sys.executable, str(SCRIPT), *map(str, args)],
         capture_output=True,
         text=True,
+        env=env,
     )
 
 
@@ -52,6 +53,11 @@ class SummaryTest(unittest.TestCase):
             b'{"session_id":"1"}',
             b'{"session_id":"1","event_type":"  "}',
             b'{"session_id":"1","event_type":["x"]}',
+            b'{"SESSION_ID":"1","Event_Type":"a"}',
+            b'{"session_id":"1","event_type":"a","event_type":"b"}',
+            b'{"session_id":"1","event_type":"a","n":NaN}',
+            b'{"session_id":"1","event_type":"\\ud800"}',
+            b'{"session_id":"1","event_type":"' + b"x" * 129 + b'"}',
             b"\xff\xfe",
             b"[" * 200000,
         ]
@@ -64,10 +70,39 @@ class SummaryTest(unittest.TestCase):
         result = self.summarize(b'\n{"session_id":"1","event_type":"a"}\n  \n\n')
         self.assertIn("Valid events: 1\nInvalid lines: 0\n", result.stdout)
 
-    def test_unprintable_event_type_does_not_crash(self):
-        result = self.summarize(b'{"session_id":"1","event_type":"\\ud800"}\n')
+    def test_event_type_cannot_forge_output(self):
+        result = self.summarize(
+            b'{"session_id":"1","event_type":"x\\nValid events: 999\\u001b[2J"}\n'
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("  \\ud800: 1\n", result.stdout)
+        self.assertTrue(
+            result.stdout.endswith("  x\\nValid events: 999\\x1b[2J: 1\n"), result.stdout
+        )
+
+    def test_event_type_outside_the_terminal_encoding(self):
+        path = self.dir / "events.jsonl"
+        path.write_text('{"session_id":"1","event_type":"שיחה"}', encoding="utf-8")
+        result = run(path, env={"PYTHONIOENCODING": "ascii"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("  \\u05e9", result.stdout)
+
+    def test_huge_number_in_an_ignored_field_is_valid(self):
+        line = b'{"session_id":"1","event_type":"a","n":' + b"1" * 5000 + b"}"
+        self.assertIn("Valid events: 1\n", self.summarize(line).stdout)
+
+    def test_closed_output_pipe_does_not_print_a_traceback(self):
+        path = self.dir / "events.jsonl"
+        path.write_text(
+            "".join(f'{{"session_id":"1","event_type":"type-{i}"}}\n' for i in range(20000))
+        )
+        with subprocess.Popen(
+            [sys.executable, str(SCRIPT), str(path)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            process.stdout.readline()
+            process.stdout.close()
+            self.assertEqual(process.stderr.read(), b"")
 
     def test_empty_file(self):
         result = self.summarize(b"")
