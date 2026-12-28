@@ -1,4 +1,5 @@
-# Included by the .gitlab-ci.yml in the repository root, where jobs start.
+# In GitLab, set the CI/CD configuration file to call-events/.gitlab-ci.yml.
+# Jobs start in the repository root, so paths include call-events/.
 # Stages run in order, so a failed test stops build and deploy.
 stages:
   - test

@@ -1,2 +1,0 @@
-# GitLab reads this file only from the repository root.
-include: /call-events/.gitlab-ci.yml

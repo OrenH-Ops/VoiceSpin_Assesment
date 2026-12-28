@@ -10,7 +10,7 @@ GitLab CI/CD.
 | `automation/` | `summary.py`, tests, sample file |
 | `deploy/` | OpenShift Deployment, Service, Route |
 | `deploy/setup/` | Pipeline account, applied once by an admin |
-| `deploy/test/` | Deployment test, run by `../.github/workflows/deploy-test.yml` |
+| `deploy/test/` | Deployment test, run by `.github/workflows/deploy-test.yml` |
 | `.gitlab-ci.yml` | Test → Build → Deploy pipeline |
 
 ## Run and test locally
@@ -76,6 +76,10 @@ oc create token gitlab-deployer --duration=720h
 Use a separate OpenShift project for this app: an account that can create
 Deployments can run pods that use any Secret of the same project.
 
+In GitLab, under Settings > CI/CD > General pipelines, set the CI/CD
+configuration file to `call-events/.gitlab-ci.yml`. By default GitLab looks for
+it only in the repository root.
+
 CI/CD variables to define in GitLab: `OPENSHIFT_SERVER`, `OPENSHIFT_NAMESPACE`
 and `OPENSHIFT_TOKEN` (masked and protected). GitLab provides the registry
 credentials itself. The build job needs a runner that allows Docker-in-Docker.
@@ -109,12 +113,16 @@ Roll back with `oc rollout undo deployment/call-events`.
 
 ### Automated deployment test
 
-On every push to GitHub, a workflow builds the image and deploys it to a
+`.github/workflows/deploy-test.yml` builds the image and deploys it to a
 temporary [MicroShift](https://github.com/microshift-io/microshift) cluster, a
-small OpenShift, inside the runner. It checks the assigned SCC and user ID, the
+small OpenShift, inside a GitHub runner. It checks the assigned SCC and user ID, the
 endpoints through the TLS Route, a rolling update under load, and a failed
 release followed by a rollback. It uses no secrets and touches no real
 environment.
+
+GitHub runs workflows only from `.github/` in the repository root, so this one
+does not start from its current folder. To run it, copy it there and push. Past
+runs are in the Actions tab.
 
 ## Known limitations
 

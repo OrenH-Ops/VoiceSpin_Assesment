@@ -1,6 +1,9 @@
 # Deploys the service to a temporary MicroShift cluster (a small OpenShift)
 # inside the GitHub runner and tests it there. Production is deployed by
 # .gitlab-ci.yml; this workflow uses no secrets.
+#
+# GitHub runs workflows only from .github/ in the repository root. To run this
+# one, copy it there.
 name: Deploy test
 
 on:
