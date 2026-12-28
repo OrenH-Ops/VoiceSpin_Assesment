@@ -1,0 +1,128 @@
+# call-events
+
+A small Go service that counts call events in memory, a Python script that
+summarizes event files, and the files to ship the service to OpenShift with
+GitLab CI/CD.
+
+| Path | Content |
+|---|---|
+| `service/` | Go service, tests, Dockerfile |
+| `automation/` | `summary.py`, tests, sample file |
+| `deploy/` | OpenShift Deployment, Service, Route |
+| `.gitlab-ci.yml` | Test → Build → Deploy pipeline |
+
+## Run and test locally
+
+Requires Go 1.27+ and Python 3.10+. No third-party packages.
+
+```bash
+# Service, on http://localhost:8080
+cd service
+go test ./...          # add -race to detect unsafe concurrent access (needs gcc)
+go run .
+```
+
+```bash
+curl -i -d '{"session_id":"call-123","event_type":"call.started"}' localhost:8080/events   # 202
+curl -i -d '{bad json' localhost:8080/events                                               # 400
+curl localhost:8080/stats                                                                  # {"call.started":1}
+curl localhost:8080/healthz                                                                # {"status":"ok"}
+```
+
+```bash
+# Script
+cd automation
+python3 -m unittest
+python3 summary.py sample.jsonl
+```
+
+```bash
+# Container, with restrictions similar to OpenShift's
+docker build -t call-events service
+docker run --rm -p 8080:8080 --user 1000680000:0 --cap-drop ALL --read-only call-events
+```
+
+An event is valid when it is a JSON object whose `session_id` and `event_type`
+are non-empty strings. The script applies the same rules. It ignores blank
+lines, and exits with code 1 if the file cannot be read.
+
+## Deployment
+
+One-time setup of the OpenShift project:
+
+```bash
+# Lets the cluster pull from the GitLab registry (deploy token with read_registry)
+oc create secret docker-registry gitlab-registry \
+  --docker-server=<registry> --docker-username=<user> --docker-password=<token>
+
+# Account used by the pipeline
+oc create serviceaccount gitlab-deployer
+oc policy add-role-to-user edit -z gitlab-deployer
+oc create token gitlab-deployer --duration=720h
+```
+
+CI/CD variables to define in GitLab: `OPENSHIFT_SERVER`, `OPENSHIFT_NAMESPACE`
+and `OPENSHIFT_TOKEN` (masked and protected). GitLab provides the registry
+credentials itself. The build job needs a runner that allows Docker-in-Docker.
+
+Images are tagged with the full commit SHA. The production deploy is a manual
+job that exists only on the default branch.
+
+### Verify
+
+```bash
+oc rollout status deployment/call-events
+oc get pods -l app=call-events                  # 2 pods, READY 1/1
+oc get endpointslices -l kubernetes.io/service-name=call-events
+curl -i https://$(oc get route call-events -o jsonpath='{.spec.host}')/healthz
+```
+
+### Troubleshoot
+
+`maxUnavailable: 0` keeps the old pods serving while a new release fails. Start
+with `oc get pods` and `oc get events --sort-by=.lastTimestamp`, then:
+
+| Symptom | Check | Usual cause |
+|---|---|---|
+| No new pods | `oc describe replicaset -l app=call-events` | SCC rejection, quota exceeded |
+| `ImagePullBackOff` | `oc describe pod <pod>` | Missing `gitlab-registry` secret, wrong tag |
+| `CrashLoopBackOff` | `oc logs <pod> --previous` | Error at startup; `OOMKilled` means the memory limit is too low |
+| Running, not Ready | `oc describe pod <pod>` | Readiness probe failing: wrong port or path |
+| Pods Ready, Route returns 503 | `oc describe route call-events`, endpoints as above | Service selector or port mismatch |
+
+Roll back with `oc rollout undo deployment/call-events`.
+
+## Known limitations
+
+- **Counters are per pod.** The task asks for in-memory counters and also for
+  two replicas, so `/stats` returns only the counts of the pod that answered,
+  and a restart or rollout resets them. Correct totals need shared storage
+  (for example Redis `HINCRBY`) or Prometheus metrics summed across pods.
+- The number of distinct event types is not limited, so a misbehaving client
+  could grow memory. A list of allowed types would fix this.
+- The API has no authentication.
+
+## Use of AI
+
+**Tool:** Claude Code (Claude Opus 5.6) wrote the code, tests, configuration
+and this document.
+
+**Checked by running it:**
+
+- Go and Python tests, first against empty stubs to confirm that they fail.
+- The Go tests with the race detector (50 parallel workers).
+- The compiled binary with `curl`, as a random non-root UID without
+  capabilities, including a clean shutdown on `SIGTERM`.
+- The YAML files against the Kubernetes, OpenShift Route and GitLab CI schemas.
+
+**Not checked:** the container image was not built, the pipeline was not run on
+GitLab, and nothing was deployed to a cluster.
+
+**Problems found in the AI output:**
+
+- The first draft pulled the `oc` image as `latest`, so a deploy could change
+  without a commit. It is now pinned to a version.
+- The first shutdown code handled an error that `Shutdown` never returns. The
+  dead check was removed.
+- Following the task literally gives per-pod counters, described above. Tests
+  do not reveal this, because they run a single instance.
