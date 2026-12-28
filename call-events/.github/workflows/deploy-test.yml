@@ -30,7 +30,7 @@ jobs:
 
       - name: Start MicroShift
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/microshift-io/microshift/$MICROSHIFT_COMMIT/src/quickstart.sh" -o "$RUNNER_TEMP/quickstart.sh"
+          curl -fsSL --retry 5 "https://raw.githubusercontent.com/microshift-io/microshift/$MICROSHIFT_COMMIT/src/quickstart.sh" -o "$RUNNER_TEMP/quickstart.sh"
           sudo TAG="$MICROSHIFT_TAG" bash "$RUNNER_TEMP/quickstart.sh"
 
       - name: Load image into the cluster
